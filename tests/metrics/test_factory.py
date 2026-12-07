@@ -91,3 +91,12 @@ def test_build_metrics_reads_the_block_size_through_a_ddp_wrapper(tmp_path):
         torch.distributed.destroy_process_group()
 
     assert recorder.workload.block_size == 8
+
+
+def test_build_metrics_records_the_gradient_accumulation_steps(tmp_path):
+    config = build_config(tmp_path)
+    config.optim.grad_accum = 4
+
+    _, writer = build_metrics(config, build_model(), "cpu")
+
+    assert writer.spec.grad_accum == 4

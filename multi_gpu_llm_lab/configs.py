@@ -57,6 +57,7 @@ class OptimConfig:
     name: str = "adamw"
     learning_rate: float = 6e-4
     micro_batch: int = 4
+    grad_accum: int = 1
     max_steps: int | None = None
 
 

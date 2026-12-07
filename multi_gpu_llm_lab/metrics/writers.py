@@ -57,6 +57,7 @@ RUN_ROW: Mapping[str, RunCell] = {
     "precision": lambda summary, spec: spec.precision,
     "compiled": lambda summary, spec: spec.compiled,
     "micro_batch": lambda summary, spec: spec.micro_batch,
+    "grad_accum": lambda summary, spec: spec.grad_accum,
     "block_size": lambda summary, spec: spec.block_size,
     "world_size": lambda summary, spec: spec.world_size,
     "seed": lambda summary, spec: spec.seed,

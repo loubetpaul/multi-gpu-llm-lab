@@ -1,6 +1,6 @@
 """Train a model."""
 
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from contextlib import AbstractContextManager, nullcontext
 from dataclasses import dataclass, field
 from itertools import chain, count, islice
@@ -8,6 +8,7 @@ from typing import Any, Literal, cast
 
 import torch
 from torch import nn
+from torch.nn.parallel import DistributedDataParallel
 from torch.optim import Optimizer
 from torch.utils.data import DataLoader, Dataset, DistributedSampler, Sampler
 
@@ -185,6 +186,28 @@ def evaluate(trainer: Trainer, eval_iters: int) -> float:
     return torch.stack(losses).mean().item()
 
 
+def train_step(trainer: Trainer, micro_batches: Sequence[tuple[torch.Tensor, torch.Tensor]]) -> torch.Tensor:
+    """Accumulate every micro-batch's gradients, all-reduce them once, step; return the mean loss, detached."""
+    trainer.optimizer.zero_grad(set_to_none=True)
+    total = torch.zeros((), device=trainer.device)
+    last = len(micro_batches) - 1
+
+    for index, (x, y) in enumerate(micro_batches):
+        x, y = x.to(trainer.device), y.to(trainer.device)
+        # Only the last backward all-reduces; the earlier ones pile up locally in param.grad.
+        ddp_model = cast(DistributedDataParallel, trainer.model)
+        sync = nullcontext() if index == last or not trainer.distributed.ddp else ddp_model.no_sync()
+        with sync:
+            with trainer.autocast:
+                loss = trainer.model(x, y)[1] / len(micro_batches)
+            loss.backward()
+        total += loss.detach()
+
+    trainer.optimizer.step()
+
+    return total
+
+
 def train(config: TrainerConfig | None = None, log_interval: int = 10) -> None:
     """Run a training loop over every rank the launcher spawned."""
     config = config or TrainerConfig()
@@ -195,19 +218,13 @@ def train(config: TrainerConfig | None = None, log_interval: int = 10) -> None:
     status = "crashed"
 
     try:
-        batches = iterate_batches(trainer.dataloader, config.optim.max_steps)
-        for step in range(config.optim.max_steps or len(trainer.dataloader)):
+        accum = config.optim.grad_accum
+        max_micro_batches = config.optim.max_steps and config.optim.max_steps * accum
+        batches = iterate_batches(trainer.dataloader, max_micro_batches)
+        for step in range(config.optim.max_steps or len(trainer.dataloader) // accum):
             # The batch fetch is timed: a GPU starved by its dataloader must show in step_ms.
             with recorder.step(step) as scope:
-                x, y = next(batches)
-                x, y = x.to(trainer.device), y.to(trainer.device)
-                trainer.optimizer.zero_grad(set_to_none=True)
-                with trainer.autocast:
-                    loss = trainer.model(x, y)[1]
-
-                loss.backward()
-                trainer.optimizer.step()
-                scope.loss = loss.detach()
+                scope.loss = train_step(trainer, [next(batches) for _ in range(accum)])
 
             record = recorder.records[-1]
             writer.write_step(record)
