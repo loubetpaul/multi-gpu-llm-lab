@@ -1,5 +1,6 @@
 import csv
 import math
+import time
 from contextlib import nullcontext
 
 import numpy as np
@@ -462,6 +463,29 @@ def test_train_with_max_steps_beyond_one_epoch_keeps_reading_the_dataset(metrics
     train(metrics_config)
 
     assert len(read_rows(tmp_path / "run-under-test" / "steps.csv")) == 20
+
+
+@pytest.fixture
+def slow_samples(monkeypatch):
+    delay_seconds = 0.05
+    fetch = SyntheticDataset.__getitem__
+
+    def slow_fetch(self, index):
+        time.sleep(delay_seconds)
+        return fetch(self, index)
+
+    monkeypatch.setattr(SyntheticDataset, "__getitem__", slow_fetch)
+
+    return delay_seconds
+
+
+def test_train_counts_the_wait_for_the_next_batch_in_the_step_time(metrics_config, slow_samples, tmp_path):
+    metrics_config.optim.max_steps = 2
+    batch_wait_ms = slow_samples * metrics_config.optim.micro_batch * 1000
+
+    train(metrics_config)
+
+    assert float(read_rows(tmp_path / "run-under-test" / "steps.csv")[-1]["step_ms"]) >= batch_wait_ms
 
 
 def test_train_with_metrics_disabled_writes_nothing(metrics_config, tmp_path):

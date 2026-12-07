@@ -196,10 +196,12 @@ def train(config: TrainerConfig | None = None, log_interval: int = 10) -> None:
     status = "crashed"
 
     try:
-        for step, (x, y) in enumerate(iterate_batches(trainer.dataloader, config.optim.max_steps)):
-            x, y = x.to(trainer.device), y.to(trainer.device)
-
+        batches = iterate_batches(trainer.dataloader, config.optim.max_steps)
+        for step in range(config.optim.max_steps or len(trainer.dataloader)):
+            # The batch fetch is timed: a GPU starved by its dataloader must show in step_ms.
             with recorder.step(step) as scope:
+                x, y = next(batches)
+                x, y = x.to(trainer.device), y.to(trainer.device)
                 trainer.optimizer.zero_grad(set_to_none=True)
                 with trainer.autocast:
                     loss = trainer.model(x, y)[1]
