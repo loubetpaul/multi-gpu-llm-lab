@@ -1,5 +1,26 @@
 # multi-gpu-llm-lab
 
+A study of distributed LLM training: how much of a single GPU's efficiency survives when the
+training is spread across several GPUs. Measured on one node with 2 GPUs (budget constraint).
+
+## Phase 1: optimize one GPU
+
+Maximize tokens/s on a single GPU, one lever at a time, keeping validation loss unchanged:
+
+- dataloader workers, pinned memory, non-blocking copies
+- tf32, then bf16 autocast
+- flash attention (SDPA) vs eager attention
+- `torch.compile`
+- fused AdamW
+
+## Phase 2: keep that performance on 2 GPUs with DDP
+
+Freeze the Phase 1 config and measure the scaling efficiency `SE = MFU(2) / MFU(1)`:
+
+- micro-batch sweep, comparing bare, DDP with 1 GPU and DDP with 2 GPUs
+- `gradient_as_bucket_view` to cut DDP's memory overhead
+- gradient accumulation with `no_sync()`
+
 ## MFU convention
 
 ```
