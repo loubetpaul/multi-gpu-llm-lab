@@ -6,11 +6,12 @@ from contextlib import nullcontext
 import numpy as np
 import pytest
 import torch
+from torch.distributed.algorithms.ddp_comm_hooks import default_hooks
 from torch.utils.data import DataLoader, DistributedSampler, SequentialSampler
 
 from multi_gpu_llm_lab.configs import DataConfig, MetricsConfig, OptimConfig, RuntimeConfig, TrainerConfig
 from multi_gpu_llm_lab.data import SyntheticDataset
-from multi_gpu_llm_lab.distributed import Distributed
+from multi_gpu_llm_lab.distributed import Distributed, replicate
 from multi_gpu_llm_lab.model import GPT
 from multi_gpu_llm_lab.train import (
     Trainer,
@@ -20,6 +21,7 @@ from multi_gpu_llm_lab.train import (
     get_trainer,
     iterate_batches,
     train,
+    train_step,
 )
 
 
@@ -488,6 +490,23 @@ def test_train_counts_the_wait_for_the_next_batch_in_the_step_time(metrics_confi
     assert float(read_rows(tmp_path / "run-under-test" / "steps.csv")[-1]["step_ms"]) >= batch_wait_ms
 
 
+def test_train_with_grad_accum_takes_one_step_per_accumulated_group(metrics_config, tmp_path):
+    metrics_config.optim.grad_accum = 4
+
+    train(metrics_config)
+
+    assert len(read_rows(tmp_path / "run-under-test" / "steps.csv")) == 4
+
+
+def test_train_with_grad_accum_and_max_steps_takes_max_steps_steps(metrics_config, tmp_path):
+    metrics_config.optim.grad_accum = 4
+    metrics_config.optim.max_steps = 6
+
+    train(metrics_config)
+
+    assert len(read_rows(tmp_path / "run-under-test" / "steps.csv")) == 6
+
+
 def test_train_with_metrics_disabled_writes_nothing(metrics_config, tmp_path):
     metrics_config.metrics.enabled = False
 
@@ -517,3 +536,64 @@ def test_train_that_completes_records_a_completed_run(metrics_config, tmp_path):
     train(metrics_config)
 
     assert read_rows(tmp_path / "runs.csv")[0]["status"] == "completed"
+
+
+@pytest.fixture
+def full_batch(config):
+    return next(iter(DataLoader(SyntheticDataset(block_size=128, n_blocks=4, vocab_size=50304), batch_size=4)))
+
+
+def split(batch, parts):
+    inputs, targets = batch
+    return list(zip(inputs.chunk(parts), targets.chunk(parts), strict=True))
+
+
+def test_train_step_over_two_halves_applies_the_update_of_the_full_batch(config, full_batch):
+    whole, halves = get_trainer(config), get_trainer(config)
+    train_step(whole, split(full_batch, 1))
+
+    train_step(halves, split(full_batch, 2))
+
+    assert torch.allclose(whole.model.lm_head.weight, halves.model.lm_head.weight, atol=1e-6)
+
+
+def test_train_step_over_two_halves_returns_the_loss_of_the_full_batch(config, full_batch):
+    whole, halves = get_trainer(config), get_trainer(config)
+    expected = train_step(whole, split(full_batch, 1))
+
+    loss = train_step(halves, split(full_batch, 2))
+
+    assert loss.item() == pytest.approx(expected.item(), abs=1e-5)
+
+
+def count_gradient_syncs(model):
+    syncs = []
+
+    def counting_allreduce(state, bucket):
+        syncs.append(bucket.index())
+        return default_hooks.allreduce_hook(state, bucket)
+
+    model.register_comm_hook(None, counting_allreduce)
+    return syncs
+
+
+@pytest.fixture
+def ddp_trainer(config, full_batch, gloo_group):
+    trainer = get_trainer(config)
+    trainer.model = replicate(trainer.model, config.runtime, device="cpu")
+    trainer.distributed = Distributed(ddp=True)
+    # DDP rebuilds its buckets after the first step, so the bucket count only settles from the second.
+    train_step(trainer, split(full_batch, 1))
+
+    return trainer
+
+
+def test_train_step_under_ddp_all_reduces_only_the_last_micro_batch(ddp_trainer, full_batch):
+    syncs = count_gradient_syncs(ddp_trainer.model)
+    train_step(ddp_trainer, split(full_batch, 1))
+    syncs_per_unaccumulated_step = len(syncs)
+    syncs.clear()
+
+    train_step(ddp_trainer, split(full_batch, 4))
+
+    assert len(syncs) == syncs_per_unaccumulated_step

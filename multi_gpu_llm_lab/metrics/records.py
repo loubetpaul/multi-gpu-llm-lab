@@ -36,10 +36,13 @@ class Workload:
     flops_per_token: int
     """Model FLOPs one token costs, forward and backward together."""
 
+    grad_accum: int = 1
+    """Micro-batches each rank accumulates before one optimizer step."""
+
     @property
     def tokens_per_step(self) -> int:
-        """Tokens consumed by one step across every rank."""
-        return self.micro_batch * self.block_size * self.world_size
+        """Tokens consumed by one optimizer step across every rank."""
+        return self.micro_batch * self.grad_accum * self.block_size * self.world_size
 
 
 @dataclass(frozen=True)
@@ -158,6 +161,9 @@ class RunSpec:
 
     micro_batch: int
     """Sequences one rank processes per step."""
+
+    grad_accum: int
+    """Micro-batches each rank accumulates before one optimizer step."""
 
     block_size: int
     """Tokens per sequence."""

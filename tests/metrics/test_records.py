@@ -11,3 +11,9 @@ def test_workload_tokens_per_step_counts_every_rank():
     workload = Workload(micro_batch=4, block_size=128, world_size=8, flops_per_token=1)
 
     assert workload.tokens_per_step == 4096
+
+
+def test_workload_tokens_per_step_counts_every_accumulated_micro_batch():
+    workload = Workload(micro_batch=4, block_size=128, world_size=1, flops_per_token=1, grad_accum=8)
+
+    assert workload.tokens_per_step == 4096
