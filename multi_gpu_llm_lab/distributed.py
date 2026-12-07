@@ -5,6 +5,7 @@ from dataclasses import dataclass
 
 import torch
 from torch import nn
+from torch.nn.parallel import DistributedDataParallel
 
 from multi_gpu_llm_lab.configs import RuntimeConfig
 
@@ -68,3 +69,15 @@ def shutdown_distributed() -> None:
 def unwrap(model: nn.Module) -> nn.Module:
     """Return the model under any DDP or compile wrapper, for the attributes only it carries."""
     return getattr(model, "module", model)
+
+
+def replicate(model: nn.Module, runtime: RuntimeConfig, device: str) -> DistributedDataParallel:
+    """Wrap `model` so its gradients are all-reduced across ranks."""
+    # set_device already pinned this rank's GPU; a CPU module must leave device_ids unset.
+    device_ids = [torch.cuda.current_device()] if device == "cuda" else None
+
+    return DistributedDataParallel(
+        model,
+        device_ids=device_ids,
+        gradient_as_bucket_view=runtime.gradient_as_bucket_view,
+    )

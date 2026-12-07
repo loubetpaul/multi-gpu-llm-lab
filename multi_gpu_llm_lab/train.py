@@ -8,14 +8,13 @@ from typing import Any, Literal, cast
 
 import torch
 from torch import nn
-from torch.nn.parallel import DistributedDataParallel
 from torch.optim import Optimizer
 from torch.utils.data import DataLoader, Dataset, DistributedSampler, Sampler
 
 from multi_gpu_llm_lab.configs import TrainerConfig, build_model_config
 from multi_gpu_llm_lab.data import build_dataset
 from multi_gpu_llm_lab.device import select_device
-from multi_gpu_llm_lab.distributed import SINGLE_PROCESS, Distributed, init_distributed, shutdown_distributed
+from multi_gpu_llm_lab.distributed import SINGLE_PROCESS, Distributed, init_distributed, replicate, shutdown_distributed
 from multi_gpu_llm_lab.metrics import build_metrics
 from multi_gpu_llm_lab.model import GPT
 
@@ -137,7 +136,7 @@ def get_trainer(config: TrainerConfig | None = None) -> Trainer:
     model: nn.Module = GPT(model_config).to(device)
     optimizer = build_optimizer(config.optim.name, model, config.optim.learning_rate)
     if distributed.ddp:
-        model = DistributedDataParallel(model, device_ids=[distributed.local_rank])
+        model = replicate(model, config.runtime, device)
     if config.runtime.compile:
         model = cast(nn.Module, torch.compile(model))
     shape = {"block_size": model_config.block_size, "vocab_size": model_config.vocab_size}
@@ -196,10 +195,12 @@ def train(config: TrainerConfig | None = None, log_interval: int = 10) -> None:
     status = "crashed"
 
     try:
-        for step, (x, y) in enumerate(iterate_batches(trainer.dataloader, config.optim.max_steps)):
-            x, y = x.to(trainer.device), y.to(trainer.device)
-
+        batches = iterate_batches(trainer.dataloader, config.optim.max_steps)
+        for step in range(config.optim.max_steps or len(trainer.dataloader)):
+            # The batch fetch is timed: a GPU starved by its dataloader must show in step_ms.
             with recorder.step(step) as scope:
+                x, y = next(batches)
+                x, y = x.to(trainer.device), y.to(trainer.device)
                 trainer.optimizer.zero_grad(set_to_none=True)
                 with trainer.autocast:
                     loss = trainer.model(x, y)[1]
