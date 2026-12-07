@@ -6,6 +6,7 @@ from multi_gpu_llm_lab.configs import RuntimeConfig, build_model_config
 from multi_gpu_llm_lab.distributed import (
     Distributed,
     init_distributed,
+    replicate,
     resolve_distributed,
     shutdown_distributed,
     unwrap,
@@ -127,3 +128,17 @@ def test_shutdown_distributed_without_a_group_does_nothing():
     shutdown_distributed()
 
     assert not torch.distributed.is_initialized()
+
+
+def test_replicate_without_bucket_views_keeps_ddp_copying_the_gradients(gloo_group, model):
+    wrapped = replicate(model, RuntimeConfig(device="cpu"), device="cpu")
+
+    assert wrapped.gradient_as_bucket_view is False
+
+
+def test_replicate_with_bucket_views_lets_the_gradients_live_in_the_buckets(gloo_group, model):
+    runtime = RuntimeConfig(device="cpu", gradient_as_bucket_view=True)
+
+    wrapped = replicate(model, runtime, device="cpu")
+
+    assert wrapped.gradient_as_bucket_view is True
