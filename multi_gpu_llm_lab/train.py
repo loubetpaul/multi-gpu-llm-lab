@@ -95,11 +95,9 @@ def iterate_batches(dataloader: DataLoader, max_steps: int | None) -> Iterator[A
     return islice(chain.from_iterable(passes(dataloader)), max_steps)
 
 
-def build_sampler(dataset: Dataset, distributed: Distributed, *, train: bool, seed: int = 0) -> Sampler[int] | None:
-    """Return the sampler handing this rank its share of `dataset`, or None to let the dataloader decide."""
-    if distributed.world_size == 1:
-        return None
-
+def build_sampler(dataset: Dataset, distributed: Distributed, *, train: bool, seed: int = 0) -> Sampler[int]:
+    """Return the sampler handing this rank its share of `dataset`."""
+    # One process too: the same seeded permutation means 1 rank at mb 2B sees the global batches 2 ranks at mb B split.
     return DistributedSampler(
         dataset,
         num_replicas=distributed.world_size,
@@ -126,8 +124,6 @@ def build_dataloader(
     return DataLoader(
         dataset,
         batch_size=batch_size,
-        # shuffle and sampler are mutually exclusive: the sampler owns the order once there is one.
-        shuffle=train and sampler is None,
         sampler=sampler,
         num_workers=workers,
         drop_last=train,
