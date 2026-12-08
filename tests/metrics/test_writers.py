@@ -1,5 +1,7 @@
 import csv
 
+import yaml
+
 from multi_gpu_llm_lab.metrics.records import RunSpec, RunSummary, StepRecord
 from multi_gpu_llm_lab.metrics.writers import MetricsWriter
 
@@ -241,3 +243,11 @@ def test_metrics_writer_writes_the_run_cells_under_the_column_they_belong_to(tmp
         "final_loss": "0.5",
         "val_loss": "0.6",
     }
+
+
+def test_metrics_writer_saves_the_resolved_config_next_to_the_steps(tmp_path):
+    config = {"runtime": {"precision": "bf16", "flash_attention": True}, "optim": {"name": "adamw_fused"}}
+
+    MetricsWriter(tmp_path, build_spec(), config=config)
+
+    assert yaml.safe_load((tmp_path / RUN_DIR / "config.yaml").read_text()) == config

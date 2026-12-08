@@ -3,7 +3,9 @@
 import csv
 from collections.abc import Callable, Mapping
 from pathlib import Path
-from typing import Protocol
+from typing import Any, Protocol
+
+import yaml
 
 from multi_gpu_llm_lab.metrics.records import RunSpec, RunSummary, StepRecord
 
@@ -88,12 +90,14 @@ RUN_COLUMNS = tuple(RUN_ROW)
 class MetricsWriter(Writer):
     """Appends step rows to a per-run steps.csv and one summary row to a shared runs.csv."""
 
-    def __init__(self, out_dir: Path | str, spec: RunSpec) -> None:
+    def __init__(self, out_dir: Path | str, spec: RunSpec, config: Mapping[str, Any] | None = None) -> None:
         self.spec = spec
         self.out_dir = Path(out_dir)
         self.runs_path = self.out_dir / "runs.csv"
         run_dir = self.out_dir / spec.run_id
         run_dir.mkdir(parents=True, exist_ok=True)
+        if config is not None:
+            (run_dir / "config.yaml").write_text(yaml.safe_dump(dict(config), sort_keys=False))
 
         self._steps_file = (run_dir / "steps.csv").open("w", newline="", encoding="utf-8")
         self._steps_writer = csv.writer(self._steps_file)
