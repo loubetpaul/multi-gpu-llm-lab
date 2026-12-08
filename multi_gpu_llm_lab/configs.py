@@ -49,6 +49,7 @@ class DataConfig:
     train: str = "synthetic"
     val: str = "synthetic"
     workers: int = 0
+    pin_memory: bool = False
 
 
 @dataclass

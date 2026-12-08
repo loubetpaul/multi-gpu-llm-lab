@@ -112,6 +112,7 @@ def test_config_paths_lists_every_leaf_of_the_tree():
         "data.train",
         "data.val",
         "data.workers",
+        "data.pin_memory",
         "optim.name",
         "optim.learning_rate",
         "optim.micro_batch",

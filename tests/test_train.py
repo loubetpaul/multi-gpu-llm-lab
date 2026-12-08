@@ -291,6 +291,28 @@ def test_get_trainer_defaults_to_fp32_activations(config):
     assert dtypes == [torch.float32]
 
 
+def test_get_trainer_leaves_the_batches_in_pageable_memory_by_default(config):
+    trainer = get_trainer(config)
+
+    assert trainer.dataloader.pin_memory is False
+
+
+def test_get_trainer_with_pin_memory_pins_the_training_batches(config):
+    config.data.pin_memory = True
+
+    trainer = get_trainer(config)
+
+    assert trainer.dataloader.pin_memory is True
+
+
+def test_get_trainer_with_pin_memory_pins_the_validation_batches(config):
+    config.data.pin_memory = True
+
+    trainer = get_trainer(config)
+
+    assert trainer.val_dataloader.pin_memory is True
+
+
 def test_get_trainer_defaults_to_eager_attention(config):
     trainer = get_trainer(config)
 
