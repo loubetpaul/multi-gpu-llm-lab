@@ -7,7 +7,7 @@ import numpy as np
 import pytest
 import torch
 from torch.distributed.algorithms.ddp_comm_hooks import default_hooks
-from torch.utils.data import DataLoader, DistributedSampler, SequentialSampler
+from torch.utils.data import DataLoader
 
 from multi_gpu_llm_lab.configs import DataConfig, MetricsConfig, OptimConfig, RuntimeConfig, TrainerConfig
 from multi_gpu_llm_lab.data import SyntheticDataset
@@ -135,7 +135,9 @@ def test_get_trainer_builds_a_validation_dataloader_separate_from_the_training_o
 def test_get_trainer_does_not_shuffle_the_validation_dataloader(config):
     trainer = get_trainer(config)
 
-    assert isinstance(trainer.val_dataloader.sampler, SequentialSampler)
+    order = list(trainer.val_dataloader.sampler)
+
+    assert order == sorted(order)
 
 
 def test_get_trainer_keeps_every_validation_batch(config):
@@ -366,10 +368,15 @@ def build_rank_dataloader(dataset, rank, world_size, seed=0):
     )
 
 
-def test_build_dataloader_without_ddp_leaves_the_sampler_alone(sharded_dataset):
-    dataloader = build_rank_dataloader(sharded_dataset, rank=0, world_size=1)
+def test_build_dataloader_on_one_process_draws_the_global_batches_two_ranks_split(sharded_dataset):
+    single = list(build_dataloader(sharded_dataset, batch_size=2, workers=0, train=True, seed=3).sampler)
+    first, second = (
+        list(build_rank_dataloader(sharded_dataset, rank, world_size=2, seed=3).sampler) for rank in (0, 1)
+    )
 
-    assert not isinstance(dataloader.sampler, DistributedSampler)
+    single_batches = [set(single[start : start + 2]) for start in range(0, 8, 2)]
+
+    assert single_batches == [{a, b} for a, b in zip(first, second, strict=True)]
 
 
 def test_build_dataloader_with_two_ranks_gives_each_rank_a_disjoint_slice(sharded_dataset):
