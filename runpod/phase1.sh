@@ -22,4 +22,4 @@ for lever in "${LEVERS[@]}"; do
     bash "$HERE/run.sh" runpod/phase1.yaml "${SETS[@]+"${SETS[@]}"}"
 done
 
-column -s, -t < /workspace/multi-gpu-llm-lab/out/metrics/runs.csv | cut -c1-400
+cat /workspace/multi-gpu-llm-lab/out/metrics/runs.csv
