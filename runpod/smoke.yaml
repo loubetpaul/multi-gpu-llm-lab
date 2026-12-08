@@ -1,0 +1,23 @@
+# Crash test on a cheap CUDA pod: checks CUDA, bf16, compile and the CSV, not performance.
+#   bash runpod/run.sh runpod/smoke.yaml
+
+model: tiny
+
+runtime:
+  device: cuda
+  precision: bf16
+  compile: true
+
+data:
+  train: synthetic
+  val: synthetic
+
+optim:
+  micro_batch: 8
+  max_steps: 50
+
+eval:
+  interval: 25
+
+metrics:
+  out_dir: out/metrics
