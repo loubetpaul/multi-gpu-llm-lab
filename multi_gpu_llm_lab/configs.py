@@ -37,6 +37,7 @@ class RuntimeConfig:
     compile: bool = False
     ddp: bool = False
     gradient_as_bucket_view: bool = False
+    flash_attention: bool = False
     world_size: int = 1
     seed: int = 1337
 

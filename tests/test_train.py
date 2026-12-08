@@ -291,6 +291,20 @@ def test_get_trainer_defaults_to_fp32_activations(config):
     assert dtypes == [torch.float32]
 
 
+def test_get_trainer_defaults_to_eager_attention(config):
+    trainer = get_trainer(config)
+
+    assert trainer.model.transformer.h[0].attn.flash is False
+
+
+def test_get_trainer_with_flash_attention_routes_attention_through_sdpa(config):
+    config.runtime.flash_attention = True
+
+    trainer = get_trainer(config)
+
+    assert trainer.model.transformer.h[0].attn.flash is True
+
+
 def test_get_trainer_with_compile_wraps_the_model(config):
     config.runtime.compile = True
 

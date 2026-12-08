@@ -2,7 +2,7 @@
 
 from collections.abc import Iterator, Sequence
 from contextlib import AbstractContextManager, nullcontext
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from itertools import chain, count, islice
 from typing import Any, Literal, cast
 
@@ -133,7 +133,7 @@ def get_trainer(config: TrainerConfig | None = None) -> Trainer:
     distributed = init_distributed(config.runtime, device)
     torch.manual_seed(config.runtime.seed)
 
-    model_config = build_model_config(config.model)
+    model_config = replace(build_model_config(config.model), flash=config.runtime.flash_attention)
     model: nn.Module = GPT(model_config).to(device)
     optimizer = build_optimizer(config.optim.name, model, config.optim.learning_rate)
     if distributed.ddp:
