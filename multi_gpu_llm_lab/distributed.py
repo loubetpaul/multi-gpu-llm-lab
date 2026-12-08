@@ -81,3 +81,15 @@ def replicate(model: nn.Module, runtime: RuntimeConfig, device: str) -> Distribu
         device_ids=device_ids,
         gradient_as_bucket_view=runtime.gradient_as_bucket_view,
     )
+
+
+def mean_across_ranks(value: torch.Tensor, distributed: Distributed) -> torch.Tensor:
+    """Average a per-rank scalar over the group, so rank zero records the loss of the whole global batch."""
+    if not distributed.ddp:
+        return value
+
+    total = value.detach().clone()
+    # SUM then divide: gloo, which the tests run on, has no AVG.
+    torch.distributed.all_reduce(total, op=torch.distributed.ReduceOp.SUM)
+
+    return total / distributed.world_size
