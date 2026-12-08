@@ -106,11 +106,13 @@ def test_config_paths_lists_every_leaf_of_the_tree():
         "runtime.compile",
         "runtime.ddp",
         "runtime.gradient_as_bucket_view",
+        "runtime.flash_attention",
         "runtime.world_size",
         "runtime.seed",
         "data.train",
         "data.val",
         "data.workers",
+        "data.pin_memory",
         "optim.name",
         "optim.learning_rate",
         "optim.micro_batch",
@@ -215,7 +217,12 @@ def test_resolve_trainer_config_types_an_override_the_yaml_scalar_rules_leave_a_
 def test_runtime_config_defaults_to_the_unoptimized_baseline():
     runtime = RuntimeConfig()
 
-    assert (runtime.precision, runtime.compile, runtime.gradient_as_bucket_view) == ("fp32", False, False)
+    assert (runtime.precision, runtime.compile, runtime.gradient_as_bucket_view, runtime.flash_attention) == (
+        "fp32",
+        False,
+        False,
+        False,
+    )
 
 
 def test_build_trainer_config_reads_a_boolean_flag():

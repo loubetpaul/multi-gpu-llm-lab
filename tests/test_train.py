@@ -291,6 +291,42 @@ def test_get_trainer_defaults_to_fp32_activations(config):
     assert dtypes == [torch.float32]
 
 
+def test_get_trainer_leaves_the_batches_in_pageable_memory_by_default(config):
+    trainer = get_trainer(config)
+
+    assert trainer.dataloader.pin_memory is False
+
+
+def test_get_trainer_with_pin_memory_pins_the_training_batches(config):
+    config.data.pin_memory = True
+
+    trainer = get_trainer(config)
+
+    assert trainer.dataloader.pin_memory is True
+
+
+def test_get_trainer_with_pin_memory_pins_the_validation_batches(config):
+    config.data.pin_memory = True
+
+    trainer = get_trainer(config)
+
+    assert trainer.val_dataloader.pin_memory is True
+
+
+def test_get_trainer_defaults_to_eager_attention(config):
+    trainer = get_trainer(config)
+
+    assert trainer.model.transformer.h[0].attn.flash is False
+
+
+def test_get_trainer_with_flash_attention_routes_attention_through_sdpa(config):
+    config.runtime.flash_attention = True
+
+    trainer = get_trainer(config)
+
+    assert trainer.model.transformer.h[0].attn.flash is True
+
+
 def test_get_trainer_with_compile_wraps_the_model(config):
     config.runtime.compile = True
 
@@ -530,6 +566,21 @@ def test_train_that_crashes_mid_run_still_records_the_run(metrics_config, poison
         train(metrics_config)
 
     assert read_rows(tmp_path / "runs.csv")[0]["status"] == "crashed"
+
+
+def test_train_that_completes_records_a_finite_validation_loss(metrics_config, tmp_path):
+    train(metrics_config)
+
+    assert math.isfinite(float(read_rows(tmp_path / "runs.csv")[0]["val_loss"]))
+
+
+def test_train_that_crashes_mid_run_leaves_the_validation_loss_empty(metrics_config, poisoned_shard, tmp_path):
+    metrics_config.data.train = str(poisoned_shard)
+
+    with pytest.raises(IndexError):
+        train(metrics_config)
+
+    assert read_rows(tmp_path / "runs.csv")[0]["val_loss"] == ""
 
 
 def test_train_that_completes_records_a_completed_run(metrics_config, tmp_path):

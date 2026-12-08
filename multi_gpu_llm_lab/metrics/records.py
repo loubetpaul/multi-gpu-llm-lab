@@ -120,6 +120,9 @@ class RunSummary:
     final_loss: float | None
     """Loss at the last measured step; a sanity check, not a convergence claim."""
 
+    val_loss: float | None
+    """Validation loss after the last step: the correctness guard, None when the run crashed."""
+
 
 @dataclass
 class StepScope:

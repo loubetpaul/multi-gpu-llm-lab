@@ -66,11 +66,11 @@ class MetricsRecorder:
         if index + 1 == self.warmup_steps:
             self.memory.reset()
 
-    def summarize(self, status: str = "completed") -> RunSummary:
+    def summarize(self, status: str = "completed", val_loss: float | None = None) -> RunSummary:
         """Fold the steady-state steps into the run's single comparable row."""
         measured = [record for record in self.records if not record.warmup]
         if not measured:
-            return self._empty_summary(status)
+            return self._empty_summary(status, val_loss)
 
         step_ms = [record.step_ms for record in measured]
         seconds = sum(step_ms) / 1000
@@ -91,9 +91,10 @@ class MetricsRecorder:
             peak_allocated=measured[-1].peak_allocated,
             peak_reserved=measured[-1].peak_reserved,
             final_loss=measured[-1].loss,
+            val_loss=val_loss,
         )
 
-    def _empty_summary(self, status: str) -> RunSummary:
+    def _empty_summary(self, status: str, val_loss: float | None) -> RunSummary:
         return RunSummary(
             status=status,
             total_steps=len(self.records),
@@ -108,6 +109,7 @@ class MetricsRecorder:
             peak_allocated=None,
             peak_reserved=None,
             final_loss=None,
+            val_loss=val_loss,
         )
 
     def _derive(self, index: int, seconds: float, loss: Any) -> StepRecord:

@@ -59,6 +59,7 @@ def build_summary(status="completed"):
         peak_allocated=None,
         peak_reserved=None,
         final_loss=0.5,
+        val_loss=0.6,
     )
 
 
@@ -198,6 +199,7 @@ def test_metrics_writer_writes_the_run_header_in_a_fixed_column_order(tmp_path):
         "peak_allocated",
         "peak_reserved",
         "final_loss",
+        "val_loss",
     ]
 
 
@@ -237,4 +239,5 @@ def test_metrics_writer_writes_the_run_cells_under_the_column_they_belong_to(tmp
         "peak_allocated": "",
         "peak_reserved": "",
         "final_loss": "0.5",
+        "val_loss": "0.6",
     }

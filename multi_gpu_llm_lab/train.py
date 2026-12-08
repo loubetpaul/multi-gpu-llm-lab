@@ -2,7 +2,7 @@
 
 from collections.abc import Iterator, Sequence
 from contextlib import AbstractContextManager, nullcontext
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from itertools import chain, count, islice
 from typing import Any, Literal, cast
 
@@ -111,6 +111,7 @@ def build_dataloader(
     train: bool,
     distributed: Distributed = SINGLE_PROCESS,
     seed: int = 0,
+    pin_memory: bool = False,
 ) -> DataLoader:
     """Return a dataloader over this rank's share of `dataset`, shuffling and dropping the tail only when training."""
     sampler = build_sampler(dataset, distributed, train=train, seed=seed)
@@ -123,6 +124,7 @@ def build_dataloader(
         sampler=sampler,
         num_workers=workers,
         drop_last=train,
+        pin_memory=pin_memory,
     )
 
 
@@ -133,7 +135,7 @@ def get_trainer(config: TrainerConfig | None = None) -> Trainer:
     distributed = init_distributed(config.runtime, device)
     torch.manual_seed(config.runtime.seed)
 
-    model_config = build_model_config(config.model)
+    model_config = replace(build_model_config(config.model), flash=config.runtime.flash_attention)
     model: nn.Module = GPT(model_config).to(device)
     optimizer = build_optimizer(config.optim.name, model, config.optim.learning_rate)
     if distributed.ddp:
@@ -149,6 +151,7 @@ def get_trainer(config: TrainerConfig | None = None) -> Trainer:
         train=True,
         distributed=distributed,
         seed=config.runtime.seed,
+        pin_memory=config.data.pin_memory,
     )
     val_dataloader = build_dataloader(
         build_dataset(config.data.val, seed=config.runtime.seed + 1, **shape),
@@ -157,6 +160,7 @@ def get_trainer(config: TrainerConfig | None = None) -> Trainer:
         train=False,
         distributed=distributed,
         seed=config.runtime.seed,
+        pin_memory=config.data.pin_memory,
     )
 
     return Trainer(
@@ -193,7 +197,8 @@ def train_step(trainer: Trainer, micro_batches: Sequence[tuple[torch.Tensor, tor
     last = len(micro_batches) - 1
 
     for index, (x, y) in enumerate(micro_batches):
-        x, y = x.to(trainer.device), y.to(trainer.device)
+        # Only overlaps the copy when the batch is pinned; from pageable memory CUDA falls back to a blocking copy.
+        x, y = x.to(trainer.device, non_blocking=True), y.to(trainer.device, non_blocking=True)
         # Only the last backward all-reduces; the earlier ones pile up locally in param.grad.
         ddp_model = cast(DistributedDataParallel, trainer.model)
         sync = nullcontext() if index == last or not trainer.distributed.ddp else ddp_model.no_sync()
@@ -216,6 +221,7 @@ def train(config: TrainerConfig | None = None, log_interval: int = 10) -> None:
     # Every rank prints: the losses differ because only the gradients are all-reduced, not the batches.
     tag = f"[rank {trainer.distributed.rank}] " if trainer.distributed.world_size > 1 else ""
     status = "crashed"
+    val_loss = None
 
     try:
         accum = config.optim.grad_accum
@@ -236,8 +242,9 @@ def train(config: TrainerConfig | None = None, log_interval: int = 10) -> None:
             if step % config.eval.interval == 0:
                 print(f"{tag}step {step}: val loss {evaluate(trainer, config.eval.iters):.4f}")
 
+        val_loss = evaluate(trainer, config.eval.iters)
         status = "completed"
     finally:
-        writer.write_run(recorder.summarize(status))
+        writer.write_run(recorder.summarize(status, val_loss))
         writer.close()
         shutdown_distributed()
