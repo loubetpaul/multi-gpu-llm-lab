@@ -216,6 +216,7 @@ def train(config: TrainerConfig | None = None, log_interval: int = 10) -> None:
     # Every rank prints: the losses differ because only the gradients are all-reduced, not the batches.
     tag = f"[rank {trainer.distributed.rank}] " if trainer.distributed.world_size > 1 else ""
     status = "crashed"
+    val_loss = None
 
     try:
         accum = config.optim.grad_accum
@@ -236,8 +237,9 @@ def train(config: TrainerConfig | None = None, log_interval: int = 10) -> None:
             if step % config.eval.interval == 0:
                 print(f"{tag}step {step}: val loss {evaluate(trainer, config.eval.iters):.4f}")
 
+        val_loss = evaluate(trainer, config.eval.iters)
         status = "completed"
     finally:
-        writer.write_run(recorder.summarize(status))
+        writer.write_run(recorder.summarize(status, val_loss))
         writer.close()
         shutdown_distributed()

@@ -546,6 +546,21 @@ def test_train_that_crashes_mid_run_still_records_the_run(metrics_config, poison
     assert read_rows(tmp_path / "runs.csv")[0]["status"] == "crashed"
 
 
+def test_train_that_completes_records_a_finite_validation_loss(metrics_config, tmp_path):
+    train(metrics_config)
+
+    assert math.isfinite(float(read_rows(tmp_path / "runs.csv")[0]["val_loss"]))
+
+
+def test_train_that_crashes_mid_run_leaves_the_validation_loss_empty(metrics_config, poisoned_shard, tmp_path):
+    metrics_config.data.train = str(poisoned_shard)
+
+    with pytest.raises(IndexError):
+        train(metrics_config)
+
+    assert read_rows(tmp_path / "runs.csv")[0]["val_loss"] == ""
+
+
 def test_train_that_completes_records_a_completed_run(metrics_config, tmp_path):
     train(metrics_config)
 

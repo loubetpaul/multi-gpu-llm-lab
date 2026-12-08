@@ -187,3 +187,13 @@ def test_summarize_reports_the_loss_of_the_last_measured_step():
             scope.loss = torch.tensor(0.5 * index)
 
     assert recorder.summarize().final_loss == pytest.approx(0.5)
+
+
+def test_summarize_carries_the_validation_loss_it_is_given():
+    recorder = build_recorder(clock=clock_of(0.0, 0.1, 0.1, 0.2))
+
+    for index in range(2):
+        with recorder.step(index):
+            pass
+
+    assert recorder.summarize(val_loss=7.25).val_loss == pytest.approx(7.25)

@@ -78,6 +78,7 @@ RUN_ROW: Mapping[str, RunCell] = {
     "peak_allocated": lambda summary, spec: summary.peak_allocated,
     "peak_reserved": lambda summary, spec: summary.peak_reserved,
     "final_loss": lambda summary, spec: summary.final_loss,
+    "val_loss": lambda summary, spec: summary.val_loss,
 }
 
 STEP_COLUMNS = tuple(STEP_ROW)
