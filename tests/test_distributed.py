@@ -6,6 +6,7 @@ from multi_gpu_llm_lab.configs import RuntimeConfig, build_model_config
 from multi_gpu_llm_lab.distributed import (
     Distributed,
     init_distributed,
+    mean_across_ranks,
     replicate,
     resolve_distributed,
     shutdown_distributed,
@@ -127,3 +128,29 @@ def test_replicate_with_bucket_views_lets_the_gradients_live_in_the_buckets(gloo
     wrapped = replicate(model, runtime, device="cpu")
 
     assert wrapped.gradient_as_bucket_view is True
+
+
+def report_mean_loss(rank, store, out_dir):
+    torch.distributed.init_process_group(backend="gloo", init_method=f"file://{store}", rank=rank, world_size=2)
+    distributed = Distributed(rank=rank, local_rank=rank, world_size=2, ddp=True)
+
+    mean = mean_across_ranks(torch.tensor(float(rank * 2)), distributed)
+
+    (out_dir / f"rank{rank}").write_text(str(mean.item()))
+    shutdown_distributed()
+
+
+def test_mean_across_ranks_gives_every_rank_the_mean_of_their_losses(tmp_path):
+    torch.multiprocessing.spawn(report_mean_loss, args=(tmp_path / "store", tmp_path), nprocs=2)
+
+    means = {float((tmp_path / f"rank{rank}").read_text()) for rank in range(2)}
+
+    assert means == {1.0}
+
+
+def test_mean_across_ranks_outside_ddp_returns_the_local_loss():
+    loss = torch.tensor(2.5)
+
+    mean = mean_across_ranks(loss, Distributed())
+
+    assert mean is loss

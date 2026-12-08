@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Runs on a fresh Runpod pod: bash runpod/run.sh runpod/<name>.yaml [--set key=value ...]
+# Runs on a fresh Runpod pod: [NPROC=N] bash runpod/run.sh runpod/<name>.yaml [--set key=value ...]
 set -euo pipefail
 
 CONFIG="${1:?usage: run.sh runpod/<name>.yaml [--set key=value ...]}"
@@ -21,4 +21,11 @@ if [ ! -f data/train.bin ]; then
 fi
 
 nvidia-smi --query-gpu=name,memory.total,driver_version --format=csv
-uv run mgll train --config "$CONFIG" "$@"
+
+# NPROC=N runs N DDP ranks, one per GPU; unset runs the bare single-process loop.
+if [ -n "${NPROC:-}" ]; then
+    uv run torchrun --standalone --nproc_per_node="$NPROC" --no-python \
+        mgll train --config "$CONFIG" --set runtime.ddp=true "$@"
+else
+    uv run mgll train --config "$CONFIG" "$@"
+fi

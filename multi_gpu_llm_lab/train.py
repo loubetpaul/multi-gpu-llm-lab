@@ -15,7 +15,14 @@ from torch.utils.data import DataLoader, Dataset, DistributedSampler, Sampler
 from multi_gpu_llm_lab.configs import TrainerConfig, build_model_config
 from multi_gpu_llm_lab.data import build_dataset
 from multi_gpu_llm_lab.device import select_device
-from multi_gpu_llm_lab.distributed import SINGLE_PROCESS, Distributed, init_distributed, replicate, shutdown_distributed
+from multi_gpu_llm_lab.distributed import (
+    SINGLE_PROCESS,
+    Distributed,
+    init_distributed,
+    mean_across_ranks,
+    replicate,
+    shutdown_distributed,
+)
 from multi_gpu_llm_lab.metrics import build_metrics
 from multi_gpu_llm_lab.model import GPT
 
@@ -218,7 +225,7 @@ def train(config: TrainerConfig | None = None, log_interval: int = 10) -> None:
     config = config or TrainerConfig()
     trainer = get_trainer(config)
     recorder, writer = build_metrics(config, trainer.model, trainer.device)
-    # Every rank prints: the losses differ because only the gradients are all-reduced, not the batches.
+    # Every rank prints its own throughput; the loss is already averaged over the ranks.
     tag = f"[rank {trainer.distributed.rank}] " if trainer.distributed.world_size > 1 else ""
     status = "crashed"
     val_loss = None
@@ -230,7 +237,9 @@ def train(config: TrainerConfig | None = None, log_interval: int = 10) -> None:
         for step in range(config.optim.max_steps or len(trainer.dataloader) // accum):
             # The batch fetch is timed: a GPU starved by its dataloader must show in step_ms.
             with recorder.step(step) as scope:
-                scope.loss = train_step(trainer, [next(batches) for _ in range(accum)])
+                loss = train_step(trainer, [next(batches) for _ in range(accum)])
+                # Inside the timed scope: a real DDP run pays for this scalar all-reduce too.
+                scope.loss = mean_across_ranks(loss, trainer.distributed)
 
             record = recorder.records[-1]
             writer.write_step(record)
