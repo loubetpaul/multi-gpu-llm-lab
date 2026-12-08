@@ -1,0 +1,22 @@
+# Phase 1 baseline: every lever off. runpod/phase1.sh switches them on one by one.
+
+model: 350m
+
+runtime:
+  device: cuda
+  precision: fp32
+
+data:
+  train: data/train.bin
+  val: data/val.bin
+
+optim:
+  micro_batch: 8
+  max_steps: 150
+
+eval:
+  interval: 1000
+
+metrics:
+  warmup_steps: 20
+  out_dir: out/metrics
