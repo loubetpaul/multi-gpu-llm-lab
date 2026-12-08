@@ -5,6 +5,7 @@ import shutil
 import subprocess
 import time
 from collections.abc import Callable
+from dataclasses import asdict
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import cast
@@ -126,4 +127,4 @@ def build_metrics(config: TrainerConfig, model: nn.Module, device: str) -> tuple
         peak_flops_label=config.metrics.peak_flops_label,
     )
 
-    return recorder, MetricsWriter(config.metrics.out_dir, spec)
+    return recorder, MetricsWriter(config.metrics.out_dir, spec, config=asdict(config))
